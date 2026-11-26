@@ -133,7 +133,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK S
  */
 (function () {
   'use strict';
-  var CFG = window.__MIDPAGE_CFG__ || {};
+  // 🔴 配置由可信侧在发布时填进 index.html 的配置占位（不要在本文件里写出占位原文：它会被内联进页面，占位就不止一个）（D2 环境配置注入契约 §〇.3 / §二）。读不到、`unset`、
+  //    或必填字段缺 / 类型错 ⇒ 显示「配置缺失」、不拉清单、不探活、不上报（见文末启动段），
+  //    绝不当成「零条线路」静默运行 —— 那和「线路全被封」长得一模一样，没人会知道是发布漏了配置。
+  //    必填：mirrors（非空）与 midpageConfig（可空）均为 https URL 数组；builtin 可缺省，给了就必须是合法清单。
+  var RAW_CFG = window.__MIDPAGE_CFG__;
+  var CFG_OK = cfgValid(RAW_CFG);
+  var CFG = CFG_OK ? RAW_CFG : {};
   var MIRRORS = CFG.mirrors || [];              // endpoints.json 镜像 URL（按序试，第一份合法的用）
   var MIDCFG_MIRRORS = CFG.midpageConfig || []; // midpage.json 镜像 URL
   var BUILTIN = CFG.builtin || {};              // 兜底清单（烤入，镜像全挂时用）
@@ -251,6 +257,21 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK S
   }
 
   function validManifest(j) { return j && typeof j.version === 'number' && Array.isArray(j.api); }
+  function httpsList(a, allowEmpty) {
+    return Array.isArray(a) && (allowEmpty || a.length > 0)
+      && a.every(function (u) { return typeof u === 'string' && /^https:\/\/[^\/?#\s]+/.test(u); });
+  }
+  function cfgValid(c) {
+    return !!c && typeof c === 'object' && !Array.isArray(c) && !c.unset
+      && httpsList(c.mirrors) && httpsList(c.midpageConfig, true)
+      && (c.builtin == null || !!validManifest(c.builtin));
+  }
+  function showCfgMissing() {
+    try { document.documentElement.setAttribute('data-midpage-cfg', 'missing'); } catch (e) {}
+    el('lines').innerHTML = '<div class="cfg-missing" role="alert" style="color:var(--sub);text-align:center;font-size:calc(13*var(--k))">'
+      + '页面配置缺失，暂时无法检测线路，请稍后再试。</div>';
+    try { console.error('[midpage] 配置缺失：window.__MIDPAGE_CFG__ 未注入或字段不全，已停止拉清单与探活'); } catch (e) {}
+  }
 
   // ── 探活：并发加载 <来源>/ping.gif，PROBE_TIMEOUT 内没加载出来算不通 ──
   function probe(o) {
@@ -538,6 +559,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK S
     var btn = el('linesMore');
     if (btn) btn.addEventListener('click', function () { linesExpanded = !linesExpanded; layoutLines(); });
   })();
+  if (!CFG_OK) { showCfgMissing(); return; }
   // 🔴 审计二轮 F2-M4：线路渲染**不等**按钮配置（原先 Promise.all 两份都到才渲染 ⇒ midpage.json 被丢包时线路也跟着等）。
   //    两份各拉各的：清单到了就出线路，按钮配置到了再补渲染按钮区。
   var midcfgP = fetchFast(MIDCFG_MIRRORS, function (j) { return j && Array.isArray(j.slots); });
